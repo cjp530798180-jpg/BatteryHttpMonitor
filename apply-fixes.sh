@@ -171,6 +171,6 @@ from pathlib import Path
 import sys
 p=Path(sys.argv[1]); s=p.read_text()
 if "applicationIdSuffix" not in s:
-    s=s.replace("defaultConfig {", "defaultConfig {\\n        applicationIdSuffix '.repair'")
+    s=s.replace("defaultConfig {", "defaultConfig {\n        applicationIdSuffix '.repair'")
 p.write_text(s)
 PY
