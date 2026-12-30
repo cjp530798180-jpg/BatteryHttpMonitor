@@ -91,3 +91,76 @@ public class MainActivity extends Activity {
     }
 }
 JAVA
+
+# Safer notification and launcher recovery handling for Android 8-14.
+python3 - "$MAN" "$SRC/MainActivity.java" "$SRC/BatteryMonitorService.java" <<'PY'
+from pathlib import Path
+import sys
+man, activity, service = map(Path, sys.argv[1:])
+m=man.read_text()
+if 'android:name=".LauncherAliasV2"' not in m:
+    alias = '''
+        <activity-alias
+            android:name=".LauncherAliasV2"
+            android:targetActivity=".MainActivity"
+            android:label="电量 HTTP 监控"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+'''
+    m=m.replace('        <service', alias+'        <service')
+man.write_text(m)
+
+a=activity.read_text()
+# Always migrate to a fresh launcher alias so an older disabled alias cannot strand the user after updating.
+a=a.replace('        buildUi();', '''        buildUi();
+        ComponentName oldAlias = new ComponentName(this, getPackageName()+".LauncherAlias");
+        getPackageManager().setComponentEnabledSetting(oldAlias, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);''')
+a=a.replace('getPackageName()+".LauncherAlias"', 'getPackageName()+".LauncherAliasV2"')
+# Do not hide the only launcher entry unless Android notifications are permitted.
+a=a.replace('''            boolean hide=hideIconCheck.isChecked();
+            prefs.edit()''','''            boolean hide=hideIconCheck.isChecked();
+            if (hide && (!getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()
+                    || (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED))) {
+                Toast.makeText(this,"请先允许通知，再隐藏桌面图标；否则无法从通知返回设置",Toast.LENGTH_LONG).show();
+                return false;
+            }
+            prefs.edit()''')
+a=a.replace('''    private void startAutomatically(){
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},100);
+        try{Intent i=new Intent(this,BatteryMonitorService.class);if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);}
+        catch(Exception e){Toast.makeText(this,"后台监控启动失败："+e.getMessage(),Toast.LENGTH_LONG).show();}
+    }''','''    private void startAutomatically(){
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},100);
+            return;
+        }
+        try {
+            Intent i=new Intent(this,BatteryMonitorService.class);
+            if(Build.VERSION.SDK_INT>=26) startForegroundService(i); else startService(i);
+        } catch(Exception e) {
+            Toast.makeText(this,"后台监控启动失败："+e.getMessage(),Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if(requestCode==100 && results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED) {
+            startAutomatically();
+        } else if(requestCode==100) {
+            Toast.makeText(this,"未允许通知，后台监控通知无法正常显示；请在系统设置中允许通知",Toast.LENGTH_LONG).show();
+        }
+    }''')
+activity.write_text(a)
+
+s=service.read_text()
+s=s.replace('private static final String CHANNEL = "battery_monitor";','private static final String CHANNEL = "battery_monitor_v2";')
+s=s.replace('NotificationManager.IMPORTANCE_LOW','NotificationManager.IMPORTANCE_DEFAULT')
+s=s.replace('.setOngoing(true)', '.setOngoing(true)\n         .setPriority(Notification.PRIORITY_DEFAULT)')
+service.write_text(s)
+PY
