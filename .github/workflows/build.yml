@@ -38,6 +38,9 @@ jobs:
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Project directory: $PROJECT_DIR"
 
+      - name: Apply automatic monitoring and UI fixes
+        run: bash apply-fixes.sh "$PROJECT_DIR"
+
       - name: Upload source for review
         uses: actions/upload-artifact@v4
         with:
