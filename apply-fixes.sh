@@ -164,3 +164,13 @@ s=s.replace('NotificationManager.IMPORTANCE_LOW','NotificationManager.IMPORTANCE
 s=s.replace('.setOngoing(true)', '.setOngoing(true)\n         .setPriority(Notification.PRIORITY_DEFAULT)')
 service.write_text(s)
 PY
+
+# Install as a separate repair build so the previous APK and its saved settings remain untouched.
+python3 - "$P/app/build.gradle" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]); s=p.read_text()
+if "applicationIdSuffix" not in s:
+    s=s.replace("defaultConfig {", "defaultConfig {\\n        applicationIdSuffix '.repair'")
+p.write_text(s)
+PY
